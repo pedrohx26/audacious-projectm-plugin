@@ -969,6 +969,7 @@ void ProjectMWidget::set_preset_path (const QString & path)
 {
     m_preset_path = path;   /* always store – applied in initializeGL if called before GL is ready */
     if (! m_playlist || ! m_pm) return;
+    makeCurrent ();   /* loading a preset creates GL objects */
     projectm_playlist_clear (m_playlist);
     QByteArray pb = path.toUtf8 ();
     projectm_playlist_add_path (m_playlist, pb.constData (), true, false);
@@ -984,6 +985,7 @@ void ProjectMWidget::set_preset_path (const QString & path)
 void ProjectMWidget::load_preset_file (const QString & file)
 {
     if (! m_pm) return;
+    makeCurrent ();   /* loading a preset creates GL objects */
     QByteArray fb = file.toUtf8 ();
     projectm_load_preset_file (m_pm, fb.constData (), false);
     emit preset_changed (QFileInfo (file).baseName ());
@@ -992,6 +994,7 @@ void ProjectMWidget::load_preset_file (const QString & file)
 void ProjectMWidget::next_preset ()
 {
     if (m_playlist && projectm_playlist_size (m_playlist) > 0) {
+        makeCurrent ();   /* loading a preset creates GL objects */
         projectm_playlist_play_next (m_playlist, true);
         emit preset_changed (current_preset_name ());
     }
@@ -1000,6 +1003,7 @@ void ProjectMWidget::next_preset ()
 void ProjectMWidget::prev_preset ()
 {
     if (m_playlist && projectm_playlist_size (m_playlist) > 0) {
+        makeCurrent ();   /* loading a preset creates GL objects */
         projectm_playlist_play_previous (m_playlist, true);
         emit preset_changed (current_preset_name ());
     }
@@ -1008,6 +1012,7 @@ void ProjectMWidget::prev_preset ()
 void ProjectMWidget::random_preset ()
 {
     if (m_playlist && projectm_playlist_size (m_playlist) > 0) {
+        makeCurrent ();   /* loading a preset creates GL objects */
         unsigned int n = projectm_playlist_size (m_playlist);
         projectm_playlist_set_position (m_playlist, rand () % n, true);
         emit preset_changed (current_preset_name ());
@@ -1075,6 +1080,7 @@ void ProjectMWidget::select_preset (int index)
 {
     if (! m_playlist || index < 0) return;
     if ((unsigned) index >= projectm_playlist_size (m_playlist)) return;
+    makeCurrent ();   /* loading a preset creates GL objects */
     projectm_playlist_set_position (m_playlist, (unsigned) index, true);
     emit preset_changed (current_preset_name ());
 }
