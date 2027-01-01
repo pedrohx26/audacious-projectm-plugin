@@ -858,6 +858,7 @@ void ProjectMWidget::setup_projectm ()
     projectm_set_hard_cut_duration (m_pm, 20.0f);
     projectm_set_soft_cut_duration (m_pm, 10.0f);
     projectm_set_aspect_correction (m_pm, true);
+    projectm_set_preset_locked (m_pm, m_locked);
 
     std::vector<QByteArray> texture_bytes;
     std::vector<const char *> texture_paths;
@@ -1017,7 +1018,7 @@ void ProjectMWidget::random_preset ()
 void ProjectMWidget::lock_preset (bool lock)
 {
     m_locked = lock;
-    if (m_playlist) projectm_playlist_set_shuffle (m_playlist, ! lock);
+    if (m_pm) projectm_set_preset_locked (m_pm, lock);
 }
 
 QString ProjectMWidget::current_preset_name () const
