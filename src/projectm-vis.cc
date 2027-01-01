@@ -25,6 +25,10 @@
 
 #include <QOpenGLWidget>
 #include <QOpenGLFunctions>
+#include <QOpenGLContext>
+#include <QOpenGLFramebufferObject>
+#include <QOpenGLTextureBlitter>
+#include <QOffscreenSurface>
 #include <QTimer>
 #include <QKeyEvent>
 #include <QVBoxLayout>
@@ -76,6 +80,13 @@ class ProjectMContainer;
 class PresetVarEditor;
 
 static ProjectMContainer * s_container = nullptr;
+/* projectM 4.2 can draw to a framebuffer we choose */
+#if PROJECTM_VERSION_MAJOR > 4 || (PROJECTM_VERSION_MAJOR == 4 && PROJECTM_VERSION_MINOR >= 2)
+#define PM_OWN_CONTEXT 1
+#else
+#define PM_OWN_CONTEXT 0
+#endif
+
 static constexpr const char * PM_CFG_SECTION = "projectm-vis";
 static constexpr const char * PM_HOOK_SET_PRESET = "projectm-vis set-preset";
 
@@ -687,6 +698,19 @@ private:
     QString m_preset_path;
     int m_target_fps = 60;
 
+#if PM_OWN_CONTEXT
+    /* projectM and Qt change each other's GL state when they share a context,
+     * so projectM gets its own and the result is copied to the widget */
+    QOpenGLContext * m_ctx = nullptr;
+    QOffscreenSurface * m_surface = nullptr;
+    QOpenGLFramebufferObject * m_fbo = nullptr;
+    QOpenGLTextureBlitter m_blitter;
+
+    void enter_projectm () { if (m_ctx) m_ctx->makeCurrent (m_surface); }
+#else
+    void enter_projectm () { makeCurrent (); }
+#endif
+
     void setup_projectm ();
     void cleanup_projectm ();
 };
@@ -839,6 +863,9 @@ ProjectMWidget::~ProjectMWidget ()
 {
     m_timer->stop ();
     makeCurrent ();
+#if PM_OWN_CONTEXT
+    m_blitter.destroy ();
+#endif
     cleanup_projectm ();
     doneCurrent ();
 }
@@ -846,6 +873,17 @@ ProjectMWidget::~ProjectMWidget ()
 void ProjectMWidget::setup_projectm ()
 {
     if (m_pm) cleanup_projectm ();
+
+#if PM_OWN_CONTEXT
+    m_ctx = new QOpenGLContext;
+    m_ctx->setFormat (context ()->format ());
+    m_ctx->setShareContext (context ());
+    m_surface = new QOffscreenSurface;
+    m_surface->setFormat (context ()->format ());
+    m_surface->create ();
+    if (! m_ctx->create () || ! m_ctx->makeCurrent (m_surface))
+    { qWarning ("ProjectM: failed to create GL context"); cleanup_projectm (); return; }
+#endif
 
     m_pm = projectm_create ();
     if (! m_pm) { qWarning ("ProjectM: failed to create instance"); return; }
@@ -879,8 +917,17 @@ void ProjectMWidget::setup_projectm ()
 
 void ProjectMWidget::cleanup_projectm ()
 {
+#if PM_OWN_CONTEXT
+    enter_projectm ();
+#endif
     if (m_playlist) { projectm_playlist_destroy (m_playlist); m_playlist = nullptr; }
     if (m_pm)       { projectm_destroy (m_pm); m_pm = nullptr; }
+#if PM_OWN_CONTEXT
+    delete m_fbo; m_fbo = nullptr;
+    if (m_ctx) m_ctx->doneCurrent ();
+    delete m_ctx; m_ctx = nullptr;
+    delete m_surface; m_surface = nullptr;
+#endif
     m_initialized = false;
 }
 
@@ -888,6 +935,10 @@ void ProjectMWidget::initializeGL ()
 {
     initializeOpenGLFunctions ();
     glClearColor (0, 0, 0, 1);
+#if PM_OWN_CONTEXT
+    m_blitter.destroy ();
+    m_blitter.create ();
+#endif
     setup_projectm ();
     m_timer->start (1000 / m_target_fps);
 
@@ -919,6 +970,7 @@ void ProjectMWidget::initializeGL ()
             }
         }
     }
+    makeCurrent ();   /* back to the widget's context */
 }
 
 void ProjectMWidget::resizeGL (int w, int h)
@@ -935,7 +987,29 @@ void ProjectMWidget::paintGL ()
         glClear (GL_COLOR_BUFFER_BIT);
         return;
     }
+#if PM_OWN_CONTEXT
+    size_t w = 0, h = 0;
+    projectm_get_window_size (m_pm, & w, & h);
+    const QSize size ((int) w, (int) h);
+
+    enter_projectm ();
+    if (! m_fbo || m_fbo->size () != size)
+    {
+        delete m_fbo;
+        m_fbo = new QOpenGLFramebufferObject (size);
+    }
+    projectm_opengl_render_frame_fbo (m_pm, m_fbo->handle ());
+    m_ctx->functions ()->glFlush ();
+
+    /* Qt shows the widget's own framebuffer, so copy the picture there */
+    makeCurrent ();
+    glDisable (GL_BLEND);
+    m_blitter.bind ();
+    m_blitter.blit (m_fbo->texture (), QMatrix4x4 (), QOpenGLTextureBlitter::OriginBottomLeft);
+    m_blitter.release ();
+#else
     projectm_opengl_render_frame (m_pm);
+#endif
 }
 
 void ProjectMWidget::keyPressEvent (QKeyEvent * e)
@@ -969,6 +1043,7 @@ void ProjectMWidget::set_preset_path (const QString & path)
 {
     m_preset_path = path;   /* always store – applied in initializeGL if called before GL is ready */
     if (! m_playlist || ! m_pm) return;
+    enter_projectm ();   /* loading a preset creates GL objects */
     projectm_playlist_clear (m_playlist);
     QByteArray pb = path.toUtf8 ();
     projectm_playlist_add_path (m_playlist, pb.constData (), true, false);
@@ -984,6 +1059,7 @@ void ProjectMWidget::set_preset_path (const QString & path)
 void ProjectMWidget::load_preset_file (const QString & file)
 {
     if (! m_pm) return;
+    enter_projectm ();   /* loading a preset creates GL objects */
     QByteArray fb = file.toUtf8 ();
     projectm_load_preset_file (m_pm, fb.constData (), false);
     emit preset_changed (QFileInfo (file).baseName ());
@@ -992,6 +1068,7 @@ void ProjectMWidget::load_preset_file (const QString & file)
 void ProjectMWidget::next_preset ()
 {
     if (m_playlist && projectm_playlist_size (m_playlist) > 0) {
+        enter_projectm ();   /* loading a preset creates GL objects */
         projectm_playlist_play_next (m_playlist, true);
         emit preset_changed (current_preset_name ());
     }
@@ -1000,6 +1077,7 @@ void ProjectMWidget::next_preset ()
 void ProjectMWidget::prev_preset ()
 {
     if (m_playlist && projectm_playlist_size (m_playlist) > 0) {
+        enter_projectm ();   /* loading a preset creates GL objects */
         projectm_playlist_play_previous (m_playlist, true);
         emit preset_changed (current_preset_name ());
     }
@@ -1008,6 +1086,7 @@ void ProjectMWidget::prev_preset ()
 void ProjectMWidget::random_preset ()
 {
     if (m_playlist && projectm_playlist_size (m_playlist) > 0) {
+        enter_projectm ();   /* loading a preset creates GL objects */
         unsigned int n = projectm_playlist_size (m_playlist);
         projectm_playlist_set_position (m_playlist, rand () % n, true);
         emit preset_changed (current_preset_name ());
@@ -1075,6 +1154,7 @@ void ProjectMWidget::select_preset (int index)
 {
     if (! m_playlist || index < 0) return;
     if ((unsigned) index >= projectm_playlist_size (m_playlist)) return;
+    enter_projectm ();   /* loading a preset creates GL objects */
     projectm_playlist_set_position (m_playlist, (unsigned) index, true);
     emit preset_changed (current_preset_name ());
 }
