@@ -850,7 +850,8 @@ void ProjectMWidget::setup_projectm ()
     m_pm = projectm_create ();
     if (! m_pm) { qWarning ("ProjectM: failed to create instance"); return; }
 
-    projectm_set_window_size (m_pm, width (), height ());
+    projectm_set_window_size (m_pm, qRound (width () * devicePixelRatioF ()),
+                              qRound (height () * devicePixelRatioF ()));
     projectm_set_fps (m_pm, m_target_fps);
     projectm_set_mesh_size (m_pm, 48, 32);
     projectm_set_beat_sensitivity (m_pm, 1.0f);
@@ -923,7 +924,10 @@ void ProjectMWidget::initializeGL ()
 
 void ProjectMWidget::resizeGL (int w, int h)
 {
-    if (m_pm) projectm_set_window_size (m_pm, w, h);
+    /* projectM needs real pixels; Qt gives sizes before screen scaling */
+    if (m_pm)
+        projectm_set_window_size (m_pm, qRound (w * devicePixelRatioF ()),
+                                  qRound (h * devicePixelRatioF ()));
 }
 
 void ProjectMWidget::paintGL ()
