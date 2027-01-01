@@ -686,6 +686,10 @@ private:
     bool m_initialized = false;
     QString m_preset_path;
     int m_target_fps = 60;
+    float m_beat = 1.0f;
+    bool m_hard_cut = true;
+    float m_hard_cut_duration = 20.0f;
+    float m_soft_cut_duration = 10.0f;
 
     void setup_projectm ();
     void cleanup_projectm ();
@@ -853,10 +857,10 @@ void ProjectMWidget::setup_projectm ()
     projectm_set_window_size (m_pm, width (), height ());
     projectm_set_fps (m_pm, m_target_fps);
     projectm_set_mesh_size (m_pm, 48, 32);
-    projectm_set_beat_sensitivity (m_pm, 1.0f);
-    projectm_set_hard_cut_enabled (m_pm, true);
-    projectm_set_hard_cut_duration (m_pm, 20.0f);
-    projectm_set_soft_cut_duration (m_pm, 10.0f);
+    projectm_set_beat_sensitivity (m_pm, m_beat);
+    projectm_set_hard_cut_enabled (m_pm, m_hard_cut);
+    projectm_set_hard_cut_duration (m_pm, m_hard_cut_duration);
+    projectm_set_soft_cut_duration (m_pm, m_soft_cut_duration);
     projectm_set_aspect_correction (m_pm, true);
 
     std::vector<QByteArray> texture_bytes;
@@ -1087,13 +1091,13 @@ void ProjectMWidget::set_fps (int fps)
 }
 
 void ProjectMWidget::set_beat_sensitivity (float s)
-{   if (m_pm) projectm_set_beat_sensitivity (m_pm, s); }
+{   m_beat = s;   if (m_pm) projectm_set_beat_sensitivity (m_pm, s); }
 void ProjectMWidget::set_hard_cut_enabled (bool e)
-{   if (m_pm) projectm_set_hard_cut_enabled (m_pm, e); }
+{   m_hard_cut = e;   if (m_pm) projectm_set_hard_cut_enabled (m_pm, e); }
 void ProjectMWidget::set_hard_cut_duration (float d)
-{   if (m_pm) projectm_set_hard_cut_duration (m_pm, d); }
+{   m_hard_cut_duration = d;   if (m_pm) projectm_set_hard_cut_duration (m_pm, d); }
 void ProjectMWidget::set_soft_cut_duration (float d)
-{   if (m_pm) projectm_set_soft_cut_duration (m_pm, d); }
+{   m_soft_cut_duration = d;   if (m_pm) projectm_set_soft_cut_duration (m_pm, d); }
 
 
 /* ================================================================== */
