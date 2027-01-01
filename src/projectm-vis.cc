@@ -935,7 +935,12 @@ void ProjectMWidget::paintGL ()
         glClear (GL_COLOR_BUFFER_BIT);
         return;
     }
+#if PROJECTM_VERSION_MAJOR > 4 || (PROJECTM_VERSION_MAJOR == 4 && PROJECTM_VERSION_MINOR >= 2)
+    /* Qt shows the widget's own framebuffer, not framebuffer 0 */
+    projectm_opengl_render_frame_fbo (m_pm, defaultFramebufferObject ());
+#else
     projectm_opengl_render_frame (m_pm);
+#endif
 }
 
 void ProjectMWidget::keyPressEvent (QKeyEvent * e)
